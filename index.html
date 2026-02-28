@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>Finance Tracker</title>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Finance"/>
+<meta name="theme-color" content="#4338ca"/>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet"/>
+<style>
+*{-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;overscroll-behavior:none}
+::-webkit-scrollbar{height:4px;width:4px}
+::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}
+</style>
+</head>
+<body>
+<div id="root"><div style="display:flex;align-items:center;justify-content:center;height:100vh;font-size:18px;color:#6366f1">Loading Finance Tracker...</div></div>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script crossorigin src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+
+<script type="text/babel">
+const {useState,useMemo,useEffect,useCallback}=React;
+const {PieChart,Pie,Cell,BarChart,Bar,XAxis,YAxis,Tooltip,ResponsiveContainer,Legend,LineChart,Line,CartesianGrid,Area,AreaChart,ReferenceLine}=window.Recharts;
+
+const CATS=["Housing","Food","Transport","Entertainment","Health","Shopping","Utilities","Savings","Other"];
+const CC=["#6366f1","#f43f5e","#f59e0b","#10b981","#ec4899","#8b5cf6","#06b6d4","#22c55e","#64748b"];
+const IT=["Stocks","ETFs","Crypto","Bonds","Real Estate","Mutual Funds","Other"];
+const IC=["#6366f1","#10b981","#f59e0b","#f43f5e","#8b5cf6","#06b6d4","#64748b"];
+const AT=["Vehicle","Property","Jewelry","Electronics","Other"];
+const MO=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const uid=()=>Math.random().toString(36).slice(2,9);
+const FR=44.0;
+const SK="ft_data_v2";
+const ld=()=>{try{const d=localStorage.getItem(SK);return d?JSON.parse(d):null}catch{return null}};
+const sv=(d)=>{try{localStorage.setItem(SK,JSON.stringify(d))}catch{}};
+
+function genTips(d){
+  const{inc,tExp,tLP,tMO,rem,sr,loans,exps,invs,tInv,tCur,tGain,tRet,tAst,nw,bg,cd,recT,rate,fmt}=d;
+  const t=[];
+  const p=(pr,ic,ti,de,ty)=>t.push({id:uid(),priority:pr,icon:ic,title:ti,desc:de,type:ty});
+  if(rem<0)p(1,"🚨","Over Budget!",`You're spending ${fmt(Math.abs(rem))} more than you earn. Cut spending or increase income.`,"critical");
+  if(inc>0&&(tLP/inc)>0.5)p(1,"⚠️","High Debt Load",`Loans consume ${((tLP/inc)*100).toFixed(0)}% of income. Consider consolidation.`,"critical");
+  const al=loans.filter(l=>l.mr>0);
+  if(al.length===0&&loans.length>0)p(2,"🎉","Debt Free!","All loans cleared! Redirect old payments into investments.","success");
+  if(al.length===1&&al[0].mr<=2)p(2,"💪","Almost There!",`Only ${al[0].mr} month(s) left on "${al[0].name}". You'll free up ${fmt(al[0].mp)}/mo.`,"positive");
+  if(al.length>1)p(3,"🎯","Debt Snowball",`${al.length} active loans. Focus extra payments on smallest balance first.`,"advice");
+  if(al.length===1)p(4,"📅",`${al[0].name} Countdown`,`${al[0].mr} months to go. Remaining: ${fmt(al[0].mp*al[0].mr)}.`,"info");
+  if(parseFloat(sr)>=30)p(2,"🌟","Excellent Saver!",`${sr}% savings rate is outstanding!`,"success");
+  else if(parseFloat(sr)>=20)p(3,"✅","Good Savings",`${sr}% is solid. Push to 30%+ to accelerate wealth.`,"positive");
+  else if(parseFloat(sr)>=10)p(3,"📊","Save More",`At ${sr}%, aim for 20%+. Review subscriptions.`,"advice");
+  else if(rem>0)p(2,"💡","Low Savings",`Only ${sr}% saved. Target at least 20% (${fmt(inc*0.2)}).`,"warning");
+  const ob=cd.filter(x=>x.goal>0&&x.value>x.goal);
+  if(ob.length>0)p(3,"📈","Over Budget",`${ob.map(x=>x.name).join(", ")} exceeded budget.`,"warning");
+  if(recT>inc*0.6)p(2,"🔄","High Fixed Costs",`Recurring at ${((recT/inc)*100).toFixed(0)}% of income. Keep under 50%.`,"warning");
+  else if(recT>0&&recT<inc*0.3)p(4,"✨","Low Fixed Costs",`Recurring at ${((recT/inc)*100).toFixed(0)}% — great flexibility!`,"positive");
+  if(tInv===0&&rem>0)p(2,"💰","Start Investing",`${fmt(rem)} free monthly. Even ${fmt(rem*0.5)} in index funds grows significantly.`,"advice");
+  if(parseFloat(tRet)>15)p(3,"🚀","Strong Returns",`${tRet}% return! Consider rebalancing.`,"success");
+  if(parseFloat(tRet)<0)p(2,"📉","Portfolio Down",`Down ${tRet}%. Stay the course — time beats timing.`,"warning");
+  const ivt=new Set(invs.map(i=>i.type));
+  if(ivt.size===1&&tInv>0)p(3,"⚖️","Diversify",`All in ${[...ivt][0]}. Spread across 3-4 types.`,"advice");
+  if(ivt.size>=4)p(4,"🏆","Well Diversified",`${ivt.size} asset types — great!`,"positive");
+  if(nw>0)p(4,"📊","Positive Net Worth",`${fmt(nw)}. Keep building!`,"positive");
+  if(nw<0)p(2,"🔴","Negative Net Worth",`${fmt(nw)}. Focus on debt first.`,"warning");
+  if(al.length===0&&rem>0&&tInv<inc*3)p(3,"🌱","Invest Your Freedom",`Debt-free with ${fmt(rem)}/mo surplus. Compound growth!`,"advice");
+  if(rate>40)p(5,"💱","TRY Hedge",`USD/TRY at ${rate.toFixed(1)} — USD assets protect against lira depreciation.`,"info");
+  return t.sort((a,b)=>a.priority-b.priority);
+}
+
+function App(){
+  const def={
+    inc:5000,
+    exps:[
+      {id:uid(),name:"Rent",amt:1200,cat:"Housing",date:"2026-02-01",rec:true,rf:"monthly"},
+      {id:uid(),name:"Groceries",amt:400,cat:"Food",date:"2026-02-05",rec:false,rf:"monthly"},
+      {id:uid(),name:"Gas",amt:150,cat:"Transport",date:"2026-02-08",rec:false,rf:"monthly"},
+      {id:uid(),name:"Netflix",amt:15,cat:"Entertainment",date:"2026-02-10",rec:true,rf:"monthly"},
+      {id:uid(),name:"Electricity",amt:120,cat:"Utilities",date:"2026-02-12",rec:true,rf:"monthly"},
+    ],
+    loans:[{id:uid(),name:"Car Loan",ta:6000,mp:2000,mr:3,cat:"Transport"}],
+    invs:[
+      {id:uid(),name:"AAPL",type:"Stocks",inv:5000,cur:6200},
+      {id:uid(),name:"VOO",type:"ETFs",inv:10000,cur:11500},
+      {id:uid(),name:"BTC",type:"Crypto",inv:3000,cur:4100},
+      {id:uid(),name:"US Treasury",type:"Bonds",inv:5000,cur:5200},
+    ],
+    asts:[{id:uid(),name:"Car",type:"Vehicle",val:7955,valTRY:350000,ein:"TRY"}],
+    bg:{Housing:1500,Food:500,Transport:300,Entertainment:200,Health:200,Shopping:300,Utilities:200,Savings:500,Other:200},
+    hist:[
+      {month:"Oct 2025",income:4800,expenses:1900,loanPay:2000,savings:-1100,investments:20500,assets:8500,netWorth:23900},
+      {month:"Nov 2025",income:4800,expenses:1850,loanPay:2000,savings:-1050,investments:21200,assets:8200,netWorth:24350},
+      {month:"Dec 2025",income:5000,expenses:2100,loanPay:2000,savings:-1100,investments:22500,assets:8100,netWorth:25500},
+      {month:"Jan 2026",income:5000,expenses:1950,loanPay:2000,savings:-950,investments:25800,assets:8000,netWorth:28750},
+    ]
+  };
+  const s=ld();const ini=s||def;
+  const[tab,sTab]=useState("budget");
+  const[cur,sCur]=useState("USD");
+  const[rate,sRate]=useState(FR);
+  const[rL,sRL]=useState(true);
+  const[rT,sRT]=useState(null);
+  const[inc,sInc]=useState(ini.inc);
+  const[eI,sEI]=useState(false);
+  const[bg,sBG]=useState(ini.bg);
+  const[eG,sEG]=useState(false);
+  const[exps,sExps]=useState(ini.exps);
+  const[nE,sNE]=useState({name:"",amt:"",cat:"Food",date:new Date().toISOString().slice(0,10),rec:false,rf:"monthly"});
+  const[loans,sLoans]=useState(ini.loans);
+  const[nL,sNL]=useState({name:"",mp:"",mr:"",cat:"Other"});
+  const[invs,sInvs]=useState(ini.invs);
+  const[nI,sNI]=useState({name:"",type:"Stocks",inv:"",cur:""});
+  const[asts,sAsts]=useState(ini.asts);
+  const[nA,sNA]=useState({name:"",type:"Vehicle",val:"",ein:"USD"});
+  const[hist,sHist]=useState(ini.hist);
+
+  useEffect(()=>{const t=setTimeout(()=>sv({inc,exps,loans,invs,asts,bg,hist}),500);return()=>clearTimeout(t)},[inc,exps,loans,invs,asts,bg,hist]);
+
+  const fR=useCallback(async()=>{
+    sRL(true);
+    try{const r=await fetch("https://api.exchangerate-api.com/v4/latest/USD");const d=await r.json();if(d?.rates?.TRY){sRate(d.rates.TRY);sRT(new Date().toLocaleTimeString())}}catch{sRate(FR)}
+    sRL(false);
+  },[]);
+  useEffect(()=>{fR()},[]);
+
+  const fmt=useCallback(v=>{const vl=cur==="TRY"?v*rate:v;return`${cur==="TRY"?"₺":"$"}${vl.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2})}`},[cur,rate]);
+
+  const tLP=loans.reduce((s,l)=>s+(l.mr>0?l.mp:0),0);
+  const tExp=exps.reduce((s,e)=>s+e.amt,0);
+  const tMO=tExp+tLP;
+  const rem=inc-tMO;
+  const sr=inc>0?((rem/inc)*100).toFixed(1):"0";
+  const recT=exps.filter(e=>e.rec).reduce((s,e)=>s+e.amt,0);
+
+  const cd=useMemo(()=>{
+    const m={};exps.forEach(e=>{m[e.cat]=(m[e.cat]||0)+e.amt});loans.forEach(l=>{if(l.mr>0)m[l.cat]=(m[l.cat]||0)+l.mp});
+    return CATS.map((c,i)=>({name:c,value:m[c]||0,color:CC[i],goal:bg[c]||0})).filter(d=>d.value>0||d.goal>0);
+  },[exps,loans,bg]);
+
+  const tInv=invs.reduce((s,i)=>s+i.inv,0);
+  const tCur=invs.reduce((s,i)=>s+i.cur,0);
+  const tGain=tCur-tInv;
+  const tRet=tInv>0?((tGain/tInv)*100).toFixed(1):"0";
+  const ipd=useMemo(()=>{const m={};invs.forEach(i=>{m[i.type]=(m[i.type]||0)+i.cur});return IT.map((t,i)=>({name:t,value:m[t]||0,color:IC[i]})).filter(d=>d.value>0)},[invs]);
+  const tAst=asts.reduce((s,a)=>s+(a.ein==="TRY"?(a.valTRY||0)/rate:a.val),0);
+  const lLiab=loans.reduce((s,l)=>s+(l.mr>0?l.mp*l.mr:0),0);
+  const nw=tCur+tAst-lLiab;
+
+  const tips=useMemo(()=>genTips({inc,tExp,tLP,tMO,rem,sr,loans,exps,invs,tInv,tCur,tGain,tRet,tAst,nw,bg,cd,recT,rate,fmt}),[inc,tExp,tLP,tMO,rem,sr,loans,exps,invs,tInv,tCur,tGain,tRet,tAst,nw,bg,cd,recT,rate,fmt]);
+
+  const cSnap=useMemo(()=>({month:`${MO[new Date().getMonth()]} ${new Date().getFullYear()}`,income:inc,expenses:tExp,loanPay:tLP,savings:rem,investments:tCur,assets:tAst,netWorth:nw}),[inc,tExp,tLP,rem,tCur,tAst,nw]);
+  const proj=useMemo(()=>{
+    const p=[];let mI=tCur,mA=tAst,ll=loans.map(l=>({...l}));const now=new Date();
+    for(let i=1;i<=6;i++){const d=new Date(now.getFullYear(),now.getMonth()+i,1);ll=ll.map(l=>({...l,mr:Math.max(0,l.mr-1)}));const lp=ll.reduce((s,l)=>s+(l.mr>0?l.mp:0),0);const sav=inc-tExp-lp;mI=mI*1.006+Math.max(0,sav)*0.3;const lb=ll.reduce((s,l)=>s+l.mp*l.mr,0);p.push({month:`${MO[d.getMonth()]} ${d.getFullYear()}`,income:inc,expenses:tExp,loanPay:lp,savings:sav,investments:Math.round(mI),assets:mA,netWorth:Math.round(mI+mA-lb),projected:true})}
+    return p;
+  },[inc,tExp,tCur,tAst,loans]);
+  const fH=useMemo(()=>[...hist,{...cSnap,current:true},...proj],[hist,cSnap,proj]);
+
+  const savSnap=()=>{const ex=hist.find(h=>h.month===cSnap.month);if(ex)sHist(hist.map(h=>h.month===cSnap.month?{...cSnap}:h));else sHist([...hist,{...cSnap}])};
+
+  const aE=()=>{if(!nE.name||!nE.amt)return;sExps([...exps,{id:uid(),name:nE.name,amt:parseFloat(nE.amt),cat:nE.cat,date:nE.date,rec:nE.rec,rf:nE.rf}]);sNE({name:"",amt:"",cat:"Food",date:new Date().toISOString().slice(0,10),rec:false,rf:"monthly"})};
+  const aL=()=>{if(!nL.name||!nL.mp||!nL.mr)return;sLoans([...loans,{id:uid(),name:nL.name,ta:0,mp:parseFloat(nL.mp),mr:parseInt(nL.mr),cat:nL.cat}]);sNL({name:"",mp:"",mr:"",cat:"Other"})};
+  const aI=()=>{if(!nI.name||!nI.inv||!nI.cur)return;sInvs([...invs,{id:uid(),name:nI.name,type:nI.type,inv:parseFloat(nI.inv),cur:parseFloat(nI.cur)}]);sNI({name:"",type:"Stocks",inv:"",cur:""})};
+  const aA=()=>{if(!nA.name||!nA.val)return;const v=parseFloat(nA.val);sAsts([...asts,{id:uid(),name:nA.name,type:nA.type,ein:nA.ein,val:nA.ein==="TRY"?v/rate:v,valTRY:nA.ein==="TRY"?v:v*rate}]);sNA({name:"",type:"Vehicle",val:"",ein:"USD"})};
+
+  const crit=tips.filter(t=>t.type==="critical"||t.type==="warning").length;
+
+  // UI components
+  const Tb=({a,l,onClick,b})=><button onClick={onClick} className={`px-3 py-2 rounded-lg font-semibold text-xs transition-all whitespace-nowrap flex items-center gap-1 ${a?"bg-white text-indigo-700 shadow-md":"text-indigo-200 hover:text-white"}`} style={!a?{background:"rgba(255,255,255,0.1)"}:{}}>{l}{b?<span className="bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center ml-1">{b}</span>:null}</button>;
+  const Inp=({label,...p})=><div className="flex flex-col gap-1"><label className="text-xs font-medium text-gray-500">{label}</label><input {...p} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white w-full"/></div>;
+  const Sel=({label,opts,...p})=><div className="flex flex-col gap-1"><label className="text-xs font-medium text-gray-500">{label}</label><select {...p} className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 bg-white w-full">{opts.map(o=><option key={o} value={o}>{o}</option>)}</select></div>;
+  const Crd=({t,v,s,color="indigo"})=>{const g={indigo:"linear-gradient(135deg,#6366f1,#4f46e5)",green:"linear-gradient(135deg,#10b981,#059669)",red:"linear-gradient(135deg,#f43f5e,#e11d48)",amber:"linear-gradient(135deg,#f59e0b,#d97706)",purple:"linear-gradient(135deg,#8b5cf6,#7c3aed)"};return<div style={{background:g[color]}} className="rounded-xl p-3 text-white shadow-lg"><p className="text-xs font-medium opacity-80">{t}</p><p className="text-lg font-bold mt-1 truncate">{v}</p>{s&&<p className="text-xs mt-1 opacity-70">{s}</p>}</div>};
+  const Pill=({children,color})=><span className="px-2 py-0.5 rounded-full text-xs font-medium" style={{backgroundColor:color+"20",color}}>{children}</span>;
+  const tBg={critical:"border border-red-300 bg-red-50",warning:"border border-yellow-300 bg-yellow-50",advice:"border border-blue-300 bg-blue-50",positive:"border border-green-300 bg-green-50",success:"border border-green-400 bg-green-50",info:"border border-gray-300 bg-gray-50"};
+  const tTx={critical:"text-red-800",warning:"text-yellow-800",advice:"text-blue-800",positive:"text-green-800",success:"text-green-800",info:"text-gray-700"};
+  const tBd={critical:"bg-red-200 text-red-800",warning:"bg-yellow-200 text-yellow-800",success:"bg-green-200 text-green-800",positive:"bg-green-100 text-green-700",advice:"bg-blue-200 text-blue-800",info:"bg-gray-200 text-gray-700"};
+
+  const TABS=[{id:"budget",l:"Budget"},{id:"loans",l:"Loans"},{id:"investments",l:"Invest"},{id:"networth",l:"Net Worth"},{id:"tips",l:"Tips",b:crit||null},{id:"history",l:"History"},{id:"overview",l:"Overview"}];
+
+  return(
+<div className="min-h-screen bg-gray-50">
+  <div style={{background:"linear-gradient(135deg,#4338ca,#6d28d9)"}} className="px-3 py-4">
+    <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <h1 className="text-xl font-bold text-white">💰 Finance Tracker</h1>
+      <div className="flex items-center gap-2">
+        <button onClick={()=>sCur(cur==="USD"?"TRY":"USD")} className="flex items-center gap-1 text-white px-3 py-1.5 rounded-lg text-sm font-medium" style={{background:"rgba(255,255,255,0.2)"}}>{cur==="USD"?"🇺🇸 USD":"🇹🇷 TRY"} ⇄</button>
+        <div className="text-xs text-indigo-200">{rL?"...":`1$=${rate.toFixed(2)}₺`}</div>
+        <button onClick={fR} className="text-indigo-200 hover:text-white text-sm">↻</button>
+      </div>
+    </div>
+    <div className="flex gap-1.5 overflow-x-auto pb-1" style={{WebkitOverflowScrolling:"touch"}}>{TABS.map(t=><Tb key={t.id} a={tab===t.id} l={t.l} b={t.b} onClick={()=>sTab(t.id)}/>)}</div>
+  </div>
+
+  <div style={{maxWidth:1100,margin:"0 auto"}} className="p-3 space-y-4">
+
+    {/* BUDGET */}
+    {tab==="budget"&&<>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <div style={{background:"linear-gradient(135deg,#6366f1,#4f46e5)"}} className="rounded-xl p-3 text-white shadow-lg cursor-pointer" onClick={()=>sEI(!eI)}>
+          <p className="text-xs font-medium opacity-80">Monthly Income</p>
+          {eI?<input type="number" value={inc} onChange={e=>sInc(parseFloat(e.target.value)||0)} onBlur={()=>sEI(false)} onKeyDown={e=>e.key==="Enter"&&sEI(false)} autoFocus className="rounded px-2 py-1 text-lg font-bold w-full mt-1 outline-none text-white" style={{background:"rgba(255,255,255,0.2)"}}/>:<p className="text-lg font-bold mt-1">{fmt(inc)}</p>}
+          <p className="text-xs mt-1 opacity-70">Tap to edit (USD)</p>
+        </div>
+        <Crd t="Expenses" v={fmt(tExp)} s={`${exps.length} items`} color="red"/>
+        <Crd t="Loan Payments" v={fmt(tLP)} s={`${loans.filter(l=>l.mr>0).length} active`} color="amber"/>
+        <Crd t="Remaining" v={fmt(rem)} s={rem>=0?"On track":"Over budget!"} color={rem>=0?"green":"red"}/>
+        <Crd t="Savings Rate" v={`${sr}%`} s={`Recurring: ${fmt(recT)}`} color="purple"/>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h2 className="font-semibold text-gray-800 mb-3">Add Expense</h2>
+        <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+          <Inp label="Name" placeholder="Coffee" value={nE.name} onChange={e=>sNE({...nE,name:e.target.value})}/>
+          <Inp label="Amount (USD)" type="number" placeholder="0" value={nE.amt} onChange={e=>sNE({...nE,amt:e.target.value})}/>
+          <Sel label="Category" opts={CATS} value={nE.cat} onChange={e=>sNE({...nE,cat:e.target.value})}/>
+          <Inp label="Date" type="date" value={nE.date} onChange={e=>sNE({...nE,date:e.target.value})}/>
+          <div className="flex flex-col gap-1"><label className="text-xs font-medium text-gray-500">Recurring?</label><div className="flex items-center gap-2 pt-1"><button onClick={()=>sNE({...nE,rec:!nE.rec})} className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${nE.rec?"bg-indigo-100 text-indigo-700 ring-2 ring-indigo-300":"bg-gray-100 text-gray-500"}`}>{nE.rec?"🔄 Yes":"No"}</button></div></div>
+          <div className="flex items-end"><button onClick={aE} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">+ Add</button></div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <div className="flex items-center justify-between mb-3"><h3 className="font-semibold text-gray-800">Category Budgets</h3><button onClick={()=>sEG(!eG)} className="text-xs text-indigo-600 font-medium">{eG?"Done":"Edit Goals"}</button></div>
+        {eG&&<div className="grid grid-cols-3 gap-2 mb-4">{CATS.map(c=><div key={c} className="flex flex-col gap-0.5"><label className="text-xs text-gray-500">{c}</label><input type="number" value={bg[c]||""} onChange={e=>sBG({...bg,[c]:parseFloat(e.target.value)||0})} className="border rounded px-2 py-1 text-sm w-full"/></div>)}</div>}
+        <div className="space-y-2">{cd.map(d=>{const pct=d.goal>0?Math.min(100,(d.value/d.goal)*100):0;const ov=d.value>d.goal&&d.goal>0;return<div key={d.name}><div className="flex justify-between text-sm mb-0.5"><span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full" style={{backgroundColor:d.color}}/><span className="text-xs">{d.name}</span></span><span className="text-gray-600 text-xs">{fmt(d.value)}/{fmt(d.goal)}{ov&&<span className="text-red-500 font-semibold ml-1">!</span>}</span></div><div className="w-full bg-gray-100 rounded-full h-2"><div className={`h-2 rounded-full ${ov?"bg-red-500":"bg-indigo-500"}`} style={{width:`${pct}%`,transition:"width 0.5s"}}/></div></div>})}</div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+          <h3 className="font-semibold text-gray-800 mb-2 text-sm">Spending</h3>
+          {cd.filter(d=>d.value>0).length>0?<ResponsiveContainer width="100%" height={200}><PieChart><Pie data={cd.filter(d=>d.value>0)} cx="50%" cy="50%" innerRadius={40} outerRadius={75} dataKey="value" paddingAngle={3}>{cd.filter(d=>d.value>0).map((d,i)=><Cell key={i} fill={d.color}/>)}</Pie><Tooltip formatter={v=>fmt(v)}/></PieChart></ResponsiveContainer>:<p className="text-gray-400 text-center py-8 text-sm">No data</p>}
+          <div className="flex flex-wrap gap-1.5 mt-1">{cd.filter(d=>d.value>0).map((d,i)=><span key={i} className="flex items-center gap-1 text-xs text-gray-500"><span className="inline-block w-2 h-2 rounded-full" style={{backgroundColor:d.color}}/>{d.name}</span>)}</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+          <h3 className="font-semibold text-gray-800 mb-2 text-sm">Budget vs Actual</h3>
+          <ResponsiveContainer width="100%" height={220}><BarChart data={cd.filter(d=>d.value>0||d.goal>0)}><XAxis dataKey="name" tick={{fontSize:9}} interval={0} angle={-25} textAnchor="end" height={50}/><YAxis tick={{fontSize:9}}/><Tooltip formatter={v=>fmt(v)}/><Legend wrapperStyle={{fontSize:11}}/><Bar dataKey="goal" fill="#c7d2fe" name="Budget" radius={[3,3,0,0]}/><Bar dataKey="value" fill="#6366f1" name="Actual" radius={[3,3,0,0]}/></BarChart></ResponsiveContainer>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Expenses</h3>
+        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b border-gray-100"><th className="text-left py-1.5 px-1.5 text-gray-500">Date</th><th className="text-left py-1.5 px-1.5 text-gray-500">Name</th><th className="text-left py-1.5 px-1.5 text-gray-500">Cat</th><th className="text-right py-1.5 px-1.5 text-gray-500">Amt</th><th className="py-1.5 px-1"></th></tr></thead><tbody>{exps.sort((a,b)=>b.date.localeCompare(a.date)).map(e=><tr key={e.id} className="border-b border-gray-50"><td className="py-1.5 px-1.5 text-gray-500">{e.date}</td><td className="py-1.5 px-1.5 font-medium text-gray-800">{e.name}{e.rec?<span className="ml-1 text-indigo-500">🔄</span>:""}</td><td className="py-1.5 px-1.5"><Pill color={CC[CATS.indexOf(e.cat)]}>{e.cat}</Pill></td><td className="py-1.5 px-1.5 text-right font-semibold text-red-600">{fmt(e.amt)}</td><td className="py-1.5 px-1"><button onClick={()=>sExps(exps.filter(x=>x.id!==e.id))} className="text-gray-300 hover:text-red-500">×</button></td></tr>)}</tbody></table></div>
+      </div>
+    </>}
+
+    {/* LOANS */}
+    {tab==="loans"&&<>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <Crd t="Active" v={loans.filter(l=>l.mr>0).length+""} color="amber"/>
+        <Crd t="Monthly" v={fmt(tLP)} color="red"/>
+        <Crd t="Total Remaining" v={fmt(lLiab)} color="indigo"/>
+        <Crd t="Cleared" v={loans.filter(l=>l.mr<=0).length+""} color="green"/>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h2 className="font-semibold text-gray-800 mb-3">Add Loan</h2>
+        <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+          <Inp label="Name" placeholder="Car Loan" value={nL.name} onChange={e=>sNL({...nL,name:e.target.value})}/>
+          <Inp label="Monthly (USD)" type="number" value={nL.mp} onChange={e=>sNL({...nL,mp:e.target.value})}/>
+          <Inp label="Months Left" type="number" value={nL.mr} onChange={e=>sNL({...nL,mr:e.target.value})}/>
+          <Sel label="Category" opts={CATS} value={nL.cat} onChange={e=>sNL({...nL,cat:e.target.value})}/>
+          <div className="flex items-end"><button onClick={aL} className="w-full bg-yellow-600 hover:bg-yellow-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">+ Add</button></div>
+        </div>
+      </div>
+      <div className="space-y-3">{loans.map(l=>{const cl=l.mr<=0;const rm=l.mp*l.mr;const pct=l.ta>0?Math.min(100,((l.ta-rm)/l.ta)*100):(cl?100:0);return<div key={l.id} className={`bg-white rounded-xl shadow-sm border p-3 ${cl?"border-green-200":"border-gray-100"}`} style={cl?{background:"#f0fdf4"}:{}}>
+        <div className="flex items-center justify-between mb-2"><h3 className="font-semibold text-gray-800 text-sm">{l.name}{cl&&<span className="text-green-600 text-xs ml-2">✅ Cleared!</span>}</h3><div className="flex gap-2">{!cl&&<button onClick={()=>sLoans(loans.map(x=>x.id===l.id?{...x,mr:Math.max(0,x.mr-1)}:x))} className="bg-green-100 hover:bg-green-200 text-green-700 px-2 py-1 rounded text-xs font-semibold">Pay 1 Mo</button>}<button onClick={()=>sLoans(loans.filter(x=>x.id!==l.id))} className="text-gray-300 hover:text-red-500">×</button></div></div>
+        <div className="grid grid-cols-3 gap-3 text-xs mb-2"><div><p className="text-gray-500">Monthly</p><p className="font-semibold">{fmt(l.mp)}</p></div><div><p className="text-gray-500">Left</p><p className="font-semibold">{l.mr} mo</p></div><div><p className="text-gray-500">Remaining</p><p className="font-semibold text-red-600">{fmt(rm)}</p></div></div>
+        <div className="w-full bg-gray-100 rounded-full h-2.5"><div className={`h-2.5 rounded-full ${cl?"bg-green-500":"bg-yellow-500"}`} style={{width:`${pct}%`,transition:"width 0.7s"}}/></div>
+      </div>})}{loans.length===0&&<div className="bg-white rounded-xl p-8 text-center text-gray-400">Debt free! 🎉</div>}</div>
+    </>}
+
+    {/* INVESTMENTS */}
+    {tab==="investments"&&<>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <Crd t="Invested" v={fmt(tInv)} color="indigo"/>
+        <Crd t="Current" v={fmt(tCur)} color="green"/>
+        <Crd t="Gain/Loss" v={`${tGain>=0?"+":""}${fmt(tGain)}`} color={tGain>=0?"green":"red"}/>
+        <Crd t="Return" v={`${tRet}%`} color={parseFloat(tRet)>=0?"green":"red"}/>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h2 className="font-semibold text-gray-800 mb-3">Add Investment</h2>
+        <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+          <Inp label="Ticker" placeholder="AAPL" value={nI.name} onChange={e=>sNI({...nI,name:e.target.value})}/>
+          <Sel label="Type" opts={IT} value={nI.type} onChange={e=>sNI({...nI,type:e.target.value})}/>
+          <Inp label="Invested (USD)" type="number" value={nI.inv} onChange={e=>sNI({...nI,inv:e.target.value})}/>
+          <Inp label="Current (USD)" type="number" value={nI.cur} onChange={e=>sNI({...nI,cur:e.target.value})}/>
+          <div className="flex items-end"><button onClick={aI} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">+ Add</button></div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+          <h3 className="font-semibold text-gray-800 mb-2 text-sm">Allocation</h3>
+          {ipd.length>0?<ResponsiveContainer width="100%" height={200}><PieChart><Pie data={ipd} cx="50%" cy="50%" innerRadius={40} outerRadius={75} dataKey="value" paddingAngle={3}>{ipd.map((d,i)=><Cell key={i} fill={d.color}/>)}</Pie><Tooltip formatter={v=>fmt(v)}/></PieChart></ResponsiveContainer>:<p className="text-gray-400 text-center py-8 text-sm">No data</p>}
+          <div className="flex flex-wrap gap-1.5 mt-1">{ipd.map((d,i)=><span key={i} className="flex items-center gap-1 text-xs text-gray-500"><span className="inline-block w-2 h-2 rounded-full" style={{backgroundColor:d.color}}/>{d.name}</span>)}</div>
+        </div>
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+          <h3 className="font-semibold text-gray-800 mb-2 text-sm">Performance</h3>
+          <ResponsiveContainer width="100%" height={200}><BarChart data={invs.map(i=>({name:i.name,Invested:i.inv,Current:i.cur}))}><XAxis dataKey="name" tick={{fontSize:10}}/><YAxis tick={{fontSize:9}}/><Tooltip formatter={v=>fmt(v)}/><Legend wrapperStyle={{fontSize:11}}/><Bar dataKey="Invested" fill="#6366f1" radius={[3,3,0,0]}/><Bar dataKey="Current" fill="#10b981" radius={[3,3,0,0]}/></BarChart></ResponsiveContainer>
+        </div>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Holdings</h3>
+        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b border-gray-100"><th className="text-left py-1.5 px-1.5 text-gray-500">Name</th><th className="text-left py-1.5 px-1.5 text-gray-500">Type</th><th className="text-right py-1.5 px-1.5 text-gray-500">Invested</th><th className="text-right py-1.5 px-1.5 text-gray-500">Current</th><th className="text-right py-1.5 px-1.5 text-gray-500">Return</th><th className="py-1.5 px-1"></th></tr></thead><tbody>{invs.map(inv=>{const g=inv.cur-inv.inv;const r=((g/inv.inv)*100).toFixed(1);return<tr key={inv.id} className="border-b border-gray-50"><td className="py-1.5 px-1.5 font-semibold">{inv.name}</td><td className="py-1.5 px-1.5"><Pill color={IC[IT.indexOf(inv.type)]}>{inv.type}</Pill></td><td className="py-1.5 px-1.5 text-right">{fmt(inv.inv)}</td><td className="py-1.5 px-1.5 text-right font-medium">{fmt(inv.cur)}</td><td className={`py-1.5 px-1.5 text-right font-semibold ${g>=0?"text-green-600":"text-red-600"}`}>{g>=0?"+":""}{r}%</td><td className="py-1.5 px-1"><button onClick={()=>sInvs(invs.filter(x=>x.id!==inv.id))} className="text-gray-300 hover:text-red-500">×</button></td></tr>})}</tbody></table></div>
+      </div>
+    </>}
+
+    {/* NET WORTH */}
+    {tab==="networth"&&<>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <Crd t="Net Worth" v={fmt(nw)} color={nw>=0?"green":"red"}/>
+        <Crd t="Investments" v={fmt(tCur)} color="indigo"/>
+        <Crd t="Assets" v={fmt(tAst)} color="purple"/>
+        <Crd t="Liabilities" v={fmt(lLiab)} color="red"/>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h2 className="font-semibold text-gray-800 mb-3">Add Asset</h2>
+        <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))"}}>
+          <Inp label="Name" placeholder="Car" value={nA.name} onChange={e=>sNA({...nA,name:e.target.value})}/>
+          <Sel label="Type" opts={AT} value={nA.type} onChange={e=>sNA({...nA,type:e.target.value})}/>
+          <Inp label="Value" type="number" value={nA.val} onChange={e=>sNA({...nA,val:e.target.value})}/>
+          <Sel label="Currency" opts={["USD","TRY"]} value={nA.ein} onChange={e=>sNA({...nA,ein:e.target.value})}/>
+          <div className="flex items-end"><button onClick={aA} className="w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-2 px-4 rounded-lg text-sm">+ Add</button></div>
+        </div>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Assets</h3>
+        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b border-gray-100"><th className="text-left py-1.5 px-1.5 text-gray-500">Name</th><th className="text-left py-1.5 px-1.5 text-gray-500">Type</th><th className="text-right py-1.5 px-1.5 text-gray-500">USD</th><th className="text-right py-1.5 px-1.5 text-gray-500">TRY</th><th className="py-1.5 px-1"></th></tr></thead><tbody>{asts.map(a=>{const u=a.ein==="TRY"?(a.valTRY||0)/rate:a.val;const t=a.ein==="TRY"?(a.valTRY||0):a.val*rate;return<tr key={a.id} className="border-b border-gray-50"><td className="py-1.5 px-1.5 font-semibold">{a.name}</td><td className="py-1.5 px-1.5 text-gray-500">{a.type}</td><td className="py-1.5 px-1.5 text-right">${u.toLocaleString("en-US",{maximumFractionDigits:0})}</td><td className="py-1.5 px-1.5 text-right">₺{t.toLocaleString("en-US",{maximumFractionDigits:0})}</td><td className="py-1.5 px-1"><button onClick={()=>sAsts(asts.filter(x=>x.id!==a.id))} className="text-gray-300 hover:text-red-500">×</button></td></tr>})}</tbody></table></div>
+      </div>
+    </>}
+
+    {/* TIPS */}
+    {tab==="tips"&&<>
+      <div className="flex items-center justify-between"><h2 className="text-lg font-bold text-gray-800">Smart Tips</h2><span className="text-xs text-gray-500">{tips.length} tips based on your data</span></div>
+      <div className="space-y-2.5">{tips.map(t=><div key={t.id} className={`rounded-xl p-3 ${tBg[t.type]}`}><div className="flex items-start gap-2.5"><span className="text-xl mt-0.5">{t.icon}</span><div className="flex-1 min-w-0"><div className="flex items-center justify-between gap-2"><h3 className={`font-semibold text-sm ${tTx[t.type]}`}>{t.title}</h3><span className={`text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap ${tBd[t.type]}`}>{t.type}</span></div><p className={`text-xs mt-1 ${tTx[t.type]} opacity-80`}>{t.desc}</p></div></div></div>)}</div>
+      {tips.length===0&&<div className="bg-white rounded-xl p-8 text-center text-gray-400">All good! No tips right now.</div>}
+    </>}
+
+    {/* HISTORY */}
+    {tab==="history"&&<>
+      <div className="flex items-center justify-between flex-wrap gap-2"><h2 className="text-lg font-bold text-gray-800">History</h2><button onClick={savSnap} className="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-lg text-xs">📸 Save Snapshot</button></div>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <Crd t="Net Worth" v={fmt(nw)} color={nw>=0?"green":"red"}/>
+        <Crd t="Savings" v={fmt(rem)} color={rem>=0?"green":"red"}/>
+        <Crd t="6-Mo Projected" v={fmt(proj[5]?.netWorth||0)} color="purple"/>
+        <Crd t="Tracked" v={`${hist.length} mo`} color="indigo"/>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Net Worth Journey</h3>
+        <ResponsiveContainer width="100%" height={260}>
+          <AreaChart data={fH}>
+            <defs><linearGradient id="nwG" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#6366f1" stopOpacity={0.3}/><stop offset="95%" stopColor="#6366f1" stopOpacity={0}/></linearGradient></defs>
+            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="month" tick={{fontSize:8}} angle={-30} textAnchor="end" height={50}/><YAxis tick={{fontSize:9}} tickFormatter={v=>`$${(v/1000).toFixed(0)}k`}/><Tooltip formatter={v=>fmt(v)}/><ReferenceLine y={0} stroke="#f43f5e" strokeDasharray="3 3"/>
+            <Area type="monotone" dataKey="netWorth" stroke="#6366f1" fill="url(#nwG)" strokeWidth={2.5} name="Net Worth" dot={p=>{const d=fH[p.index];return<circle cx={p.cx} cy={p.cy} r={d?.current?6:d?.projected?3:4} fill={d?.current?"#f59e0b":d?.projected?"#8b5cf6":"#6366f1"} stroke="white" strokeWidth={2}/>}}/>
+          </AreaChart>
+        </ResponsiveContainer>
+        <div className="flex justify-center gap-3 mt-2 text-xs text-gray-500"><span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full bg-indigo-500"/>Past</span><span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full bg-yellow-500"/>Now</span><span className="flex items-center gap-1"><span className="inline-block w-2.5 h-2.5 rounded-full bg-purple-500"/>Projected</span></div>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Monthly Savings</h3>
+        <ResponsiveContainer width="100%" height={200}><BarChart data={fH}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="month" tick={{fontSize:8}} angle={-30} textAnchor="end" height={50}/><YAxis tick={{fontSize:9}}/><Tooltip formatter={v=>fmt(v)}/><ReferenceLine y={0} stroke="#94a3b8"/><Bar dataKey="savings" name="Savings" radius={[3,3,0,0]}>{fH.map((d,i)=><Cell key={i} fill={d.savings>=0?"#10b981":"#f43f5e"} opacity={d.projected?0.5:1}/>)}</Bar></BarChart></ResponsiveContainer>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+        <h3 className="font-semibold text-gray-800 mb-2 text-sm">Income vs Outflows</h3>
+        <ResponsiveContainer width="100%" height={200}><LineChart data={fH}><CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0"/><XAxis dataKey="month" tick={{fontSize:8}} angle={-30} textAnchor="end" height={50}/><YAxis tick={{fontSize:9}}/><Tooltip formatter={v=>fmt(v)}/><Legend wrapperStyle={{fontSize:11}}/><Line type="monotone" dataKey="income" stroke="#6366f1" strokeWidth={2} name="Income" dot={{r:2}}/><Line type="monotone" dataKey="expenses" stroke="#f43f5e" strokeWidth={2} name="Expenses" dot={{r:2}}/><Line type="monotone" dataKey="loanPay" stroke="#f59e0b" strokeWidth={2} name="Loans" strokeDasharray="5 5" dot={{r:2}}/></LineChart></ResponsiveContainer>
+      </div>
+    </>}
+
+    {/* OVERVIEW */}
+    {tab==="overview"&&<>
+      <div className="grid grid-cols-2 gap-2" style={{gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))"}}>
+        <Crd t="Income" v={fmt(inc)} color="indigo"/>
+        <Crd t="Monthly Out" v={fmt(tMO)} color="red"/>
+        <Crd t="Savings" v={fmt(rem)} s={`${sr}%`} color={rem>=0?"green":"red"}/>
+        <Crd t="Net Worth" v={fmt(nw)} color={nw>=0?"green":"red"}/>
+        <Crd t="Inv. Return" v={`${tRet}%`} color={parseFloat(tRet)>=0?"green":"red"}/>
+      </div>
+      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <h3 className="font-semibold text-gray-800 mb-3">Financial Health</h3>
+        <div className="space-y-3">{[
+          {l:"Savings Rate",v:parseFloat(sr),tg:20,u:"%"},
+          {l:"Debt-to-Income",v:inc>0?(tLP/inc)*100:0,tg:30,u:"%",inv:true},
+          {l:"Inv. Returns",v:parseFloat(tRet),tg:10,u:"%"},
+          {l:"Budget Usage",v:inc>0?(tMO/inc)*100:0,tg:80,u:"%",inv:true},
+        ].map((m,i)=>{const good=m.inv?m.v<=m.tg:m.v>=m.tg*0.7;const pct=m.inv?Math.max(5,100-(m.v/m.tg)*50):Math.min(100,Math.max(5,(m.v/Math.max(m.tg,0.01))*100));return<div key={i}><div className="flex justify-between text-sm mb-1"><span className="text-gray-600 text-xs">{m.l}</span><span className={`font-semibold text-xs ${good?"text-green-600":"text-yellow-600"}`}>{m.v.toFixed(1)}{m.u}</span></div><div className="w-full bg-gray-100 rounded-full h-2.5"><div className={`h-2.5 rounded-full ${good?"bg-green-500":"bg-yellow-500"}`} style={{width:`${pct}%`,transition:"width 0.5s"}}/></div></div>})}</div>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-3">
+          <h3 className="font-semibold text-gray-800 mb-2 text-sm">Income Split</h3>
+          <ResponsiveContainer width="100%" height={200}><PieChart><Pie data={[{name:"Expenses",value:tExp},{name:"Loans",value:tLP},{name:"Savings",value:Math.max(0,rem)}].filter(d=>d.value>0)} cx="50%" cy="50%" innerRadius={40} outerRadius={75} dataKey="value" paddingAngle={3}><Cell fill="#f43f5e"/><Cell fill="#f59e0b"/><Cell fill="#22c55e"/></Pie><Tooltip formatter={v=>fmt(v)}/></PieChart></ResponsiveContainer>
+          <div className="flex justify-center gap-3 mt-1"><span className="flex items-center gap-1 text-xs"><span className="inline-block w-2 h-2 rounded-full bg-red-500"/>Expenses</span><span className="flex items-center gap-1 text-xs"><span className="inline-block w-2 h-2 rounded-full bg-yellow-500"/>Loans</span><span className="flex items-center gap-1 text-xs"><span className="inline-block w-2 h-2 rounded-full bg-green-500"/>Savings</span></div>
+        </div>
+        <div style={{background:"linear-gradient(135deg,#eef2ff,#f5f3ff)"}} className="rounded-xl border border-indigo-100 p-3">
+          <h3 className="font-semibold text-indigo-800 mb-2 text-sm">Top Priorities</h3>
+          <div className="space-y-2">{tips.slice(0,4).map(t=><div key={t.id} className="bg-white rounded-lg p-2.5 flex items-start gap-2" style={{background:"rgba(255,255,255,0.7)"}}><span className="text-lg">{t.icon}</span><div className="min-w-0"><p className="font-semibold text-xs text-indigo-700">{t.title}</p><p className="text-xs text-gray-600 mt-0.5">{t.desc}</p></div></div>)}</div>
+        </div>
+      </div>
+    </>}
+
+  </div>
+</div>
+  );
+}
+
+ReactDOM.render(React.createElement(App),document.getElementById("root"));
+</script>
+</body>
+</html>
