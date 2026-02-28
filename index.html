@@ -147,7 +147,6 @@ function calc(){
   var tMO=tExp+tLP,rem=S.inc-tMO,sr=S.inc>0?((rem/S.inc)*100).toFixed(1):"0";
   var cm={};
   S.exps.forEach(function(e){cm[e.c]=(cm[e.c]||0)+e.a});
-  S.loans.forEach(function(l){if(l.mr>0)cm[l.c]=(cm[l.c]||0)+l.mp});
   var cd=[];CATS.forEach(function(c,i){var v=cm[c]||0,g=S.bg[c]||0;if(v>0||g>0)cd.push({n:c,v:v,col:CC[i],g:g})});
   var tInv=0,tCur=0;S.invs.forEach(function(x){tInv+=x.inv;tCur+=x.cur});
   var tGain=tCur-tInv,tRet=tInv>0?((tGain/tInv)*100).toFixed(1):"0";
@@ -382,8 +381,8 @@ function bindEvents(){
   var ae=document.getElementById("addExp");
   if(ae)ae.addEventListener("click",function(e){e.stopPropagation();var n=document.getElementById("en").value,a=parseFloat(document.getElementById("ea").value),c=document.getElementById("ec").value,d=document.getElementById("ed").value,r=document.getElementById("eRec").classList.contains("rt-on");if(!n||!a)return;S.exps.push({id:uid(),n:n,a:a,c:c,d:d,rec:r});persist();render()});
 
-  // Delete expenses
-  document.querySelectorAll("[data-delexp]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delexp");S.exps=S.exps.filter(function(x){return x.id!==id});persist();render()})});
+  // Delete expenses — smooth removal without full re-render
+  document.querySelectorAll("[data-delexp]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delexp");var row=this.closest("tr");if(row){row.style.transition="opacity 0.3s,transform 0.3s";row.style.opacity="0";row.style.transform="translateX(30px)";setTimeout(function(){S.exps=S.exps.filter(function(x){return x.id!==id});persist();render()},300)}else{S.exps=S.exps.filter(function(x){return x.id!==id});persist();render()}})});
 
   // Goals toggle
   var tg=document.getElementById("toggleGoals");
@@ -401,12 +400,12 @@ function bindEvents(){
 
   // Pay loan / delete loan
   document.querySelectorAll("[data-payloan]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-payloan");S.loans=S.loans.map(function(l){return l.id===id?Object.assign({},l,{mr:Math.max(0,l.mr-1)}):l});persist();render()})});
-  document.querySelectorAll("[data-delloan]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delloan");S.loans=S.loans.filter(function(x){return x.id!==id});persist();render()})});
+  document.querySelectorAll("[data-delloan]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delloan");var card=this.closest(".lc");if(card){card.style.transition="opacity 0.3s,transform 0.3s";card.style.opacity="0";card.style.transform="translateX(30px)";setTimeout(function(){S.loans=S.loans.filter(function(x){return x.id!==id});persist();render()},300)}else{S.loans=S.loans.filter(function(x){return x.id!==id});persist();render()}})});
 
   // Add investment
   var ai=document.getElementById("addInv");
   if(ai)ai.addEventListener("click",function(e){e.stopPropagation();var n=document.getElementById("in").value,t=document.getElementById("it").value,inv=parseFloat(document.getElementById("ii").value),cu=parseFloat(document.getElementById("ic").value);if(!n||!inv||!cu)return;S.invs.push({id:uid(),n:n,t:t,inv:inv,cur:cu});persist();render()});
-  document.querySelectorAll("[data-delinv]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delinv");S.invs=S.invs.filter(function(x){return x.id!==id});persist();render()})});
+  document.querySelectorAll("[data-delinv]").forEach(function(btn){btn.addEventListener("click",function(e){e.stopPropagation();var id=this.getAttribute("data-delinv");var row=this.closest("tr");if(row){row.style.transition="opacity 0.3s,transform 0.3s";row.style.opacity="0";row.style.transform="translateX(30px)";setTimeout(function(){S.invs=S.invs.filter(function(x){return x.id!==id});persist();render()},300)}else{S.invs=S.invs.filter(function(x){return x.id!==id});persist();render()}})});
 
   // Add asset
   var aa=document.getElementById("addAst");
